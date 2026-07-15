@@ -365,6 +365,24 @@ export class HtmlReportGenerator extends TemplateReportGenerator {
   }
 }
 
+export class GitHubAnnotationReportGenerator extends TemplateReportGenerator {
+  constructor(
+    violationsReporter: BaseViolationReporter,
+    diffReporter: BaseDiffReporter,
+    private annotationsType: "notice" | "warning" | "error" = "warning",
+    totalPercentFloat: boolean = false,
+  ) {
+    super(violationsReporter, diffReporter, null, totalPercentFloat);
+    this.templatePath = "github_coverage_annotations.txt";
+  }
+
+  protected override _context(): any {
+    const context = super._context();
+    context.annotations_type = this.annotationsType;
+    return context;
+  }
+}
+
 export class MarkdownReportGenerator extends TemplateReportGenerator {
   constructor(
     violationsReporter: BaseViolationReporter,

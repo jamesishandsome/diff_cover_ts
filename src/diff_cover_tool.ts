@@ -5,14 +5,15 @@ import { GitDiffReporter } from "./diff_reporter";
 import { GitDiffTool, GitDiffFileTool } from "./git_diff";
 import { GitPathTool } from "./git_path";
 import {
+  GitHubAnnotationReportGenerator,
   HtmlReportGenerator,
   JsonReportGenerator,
+  MarkdownReportGenerator,
   StringReportGenerator,
 } from "./report_generator";
 import { getConfig, Tool } from "./config_parser";
 import { findCoverageReports } from "./auto_config";
-
-const VERSION = "0.1.0";
+import { VERSION } from "./generated_version";
 
 function formatType(value: string, previous: Record<string, string>): Record<string, string> {
   const format = previous || {};
@@ -45,6 +46,15 @@ async function main() {
       "Append missing lines in coverage reports based on the hits of the previous line",
     )
     .option("--external-css-file <filename>", "Write CSS into an external file")
+    .option("--html-report <file>", "Write HTML report to this file")
+    .option("--json-report <file>", "Write JSON report to this file")
+    .option("--markdown-report <file>", "Write Markdown report to this file")
+    .option("--github-annotations-report <file>", "Write GitHub annotations to this file")
+    .addOption(
+      new Option("--annotations-type <type>", "GitHub annotation type")
+        .choices(["notice", "warning", "error"])
+        .default("warning"),
+    )
     .option("--compare-branch <branch>", "Branch to compare", "origin/main")
     .option(
       "--fail-under <score>",
@@ -166,7 +176,19 @@ async function main() {
     config.include,
   );
 
-  const reportFormats = config.format || {};
+  const reportFormats = { ...config.format };
+  if (config.htmlReport) {
+    reportFormats.html = config.htmlReport;
+  }
+  if (config.jsonReport) {
+    reportFormats.json = config.jsonReport;
+  }
+  if (config.markdownReport) {
+    reportFormats.markdown = config.markdownReport;
+  }
+  if (config.githubAnnotationsReport) {
+    reportFormats.githubAnnotations = config.githubAnnotationsReport;
+  }
 
   if (reportFormats.html) {
     const htmlReportPath = reportFormats.html;
@@ -191,6 +213,27 @@ async function main() {
     const jsonReportPath = reportFormats.json;
     const reporter = new JsonReportGenerator(coverage, diffReporter, config.totalPercentFloat);
     const output = fs.createWriteStream(jsonReportPath);
+    reporter.generateReport(output);
+    output.end();
+  }
+
+  if (reportFormats.markdown) {
+    const markdownReportPath = reportFormats.markdown;
+    const reporter = new MarkdownReportGenerator(coverage, diffReporter, config.totalPercentFloat);
+    const output = fs.createWriteStream(markdownReportPath);
+    reporter.generateReport(output);
+    output.end();
+  }
+
+  if (reportFormats.githubAnnotations) {
+    const annotationsReportPath = reportFormats.githubAnnotations;
+    const reporter = new GitHubAnnotationReportGenerator(
+      coverage,
+      diffReporter,
+      config.annotationsType,
+      config.totalPercentFloat,
+    );
+    const output = fs.createWriteStream(annotationsReportPath);
     reporter.generateReport(output);
     output.end();
   }

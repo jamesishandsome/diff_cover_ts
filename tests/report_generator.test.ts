@@ -1,5 +1,5 @@
 import { expect, test, describe } from "bun:test";
-import { StringReportGenerator } from "../src/report_generator";
+import { GitHubAnnotationReportGenerator, StringReportGenerator } from "../src/report_generator";
 import { BaseViolationReporter, Violation } from "../src/violations_reporter";
 import { BaseDiffReporter } from "../src/diff_reporter";
 
@@ -36,6 +36,39 @@ class MockDiffReporter extends BaseDiffReporter {
   }
 }
 
+class AdjacentViolationReporter extends BaseViolationReporter {
+  constructor() {
+    super("mock");
+  }
+  violations(srcPath: string): Violation[] {
+    if (srcPath === "file1.ts") {
+      return [new Violation(10, "error"), new Violation(11, "error"), new Violation(13, "warning")];
+    }
+    return [];
+  }
+  override measuredLines(srcPath: string): number[] | null {
+    if (srcPath === "file1.ts") {
+      return [10, 11, 13];
+    }
+    return null;
+  }
+}
+
+class AdjacentDiffReporter extends BaseDiffReporter {
+  constructor() {
+    super("mock");
+  }
+  srcPathsChanged(): string[] {
+    return ["file1.ts"];
+  }
+  linesChanged(srcPath: string): number[] {
+    if (srcPath === "file1.ts") {
+      return [10, 11, 13];
+    }
+    return [];
+  }
+}
+
 describe("ReportGenerator", () => {
   test("StringReportGenerator", () => {
     const violations = new MockViolationReporter();
@@ -49,8 +82,6 @@ describe("ReportGenerator", () => {
 
     generator.generateReport(stream);
 
-    console.log(output);
-
     expect(output).toContain("Diff Coverage");
     expect(output).toContain("file1.ts");
     // Measured in diff: 10, 20 (30 is not measured)
@@ -58,5 +89,25 @@ describe("ReportGenerator", () => {
     // Coverage: 0%
     expect(output).toContain("0%");
     expect(output).toContain("Missing lines 10,20");
+  });
+
+  test("GitHubAnnotationReportGenerator combines adjacent lines", () => {
+    const violations = new AdjacentViolationReporter();
+    const diff = new AdjacentDiffReporter();
+    const generator = new GitHubAnnotationReportGenerator(violations, diff, "error");
+
+    let output = "";
+    const stream = {
+      write: (chunk: string) => (output += chunk),
+    } as any;
+
+    generator.generateReport(stream);
+
+    expect(output).toContain(
+      "::error file=file1.ts,line=10,endLine=11,title=Missing Coverage::Line 10-11 missing coverage",
+    );
+    expect(output).toContain(
+      "::error file=file1.ts,line=13,title=Missing Coverage::Line 13 missing coverage",
+    );
   });
 });

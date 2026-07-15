@@ -1,6 +1,6 @@
 {
   "name": "diff-cover",
-  "version": "2.0.5",
+  "version": "2.1.0",
   "description": "A Tool to Show Code Coverage for Modified Lines in a Diff",
   "keywords": [
     "code",
@@ -9,7 +9,7 @@
     "quality",
     "testing"
   ],
-  "homepage": "https://github.com/jamesishandsome/diff_cover_ts#readme",
+  "homepage": "https://diff-cover.james.ga",
   "bugs": {
     "url": "https://github.com/jamesishandsome/diff_cover_ts/issues"
   },
@@ -37,8 +37,8 @@
     "lint:fix": "oxlint --fix",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "build:binary": "bun run scripts/generate_templates.ts && bun run scripts/build_release.ts",
-    "build": "bun run scripts/generate_templates.ts && rolldown -c",
+    "build:binary": "bun run scripts/generate_version.ts && bun run scripts/generate_templates.ts && bun run scripts/build_release.ts",
+    "build": "bun run scripts/generate_version.ts && bun run scripts/generate_templates.ts && rolldown -c",
     "prepare": "husky"
   },
   "dependencies": {

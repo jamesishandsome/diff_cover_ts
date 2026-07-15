@@ -17,9 +17,9 @@
   {% endif %}
   {% endfor %}
 
-- **Total**: {{ total_num_lines }} {% trans count=total_num_lines %}line{% pluralize %}lines{% endtrans %}
+- **Total**: {{ total_num_lines }} {{ "line" if total_num_lines == 1 else "lines" }}
 
-- **Violations**: {{ total_num_violations }} {% trans count=total_num_violations %}line{% pluralize %}lines{% endtrans %}
+- **Violations**: {{ total_num_violations }} {{ "line" if total_num_violations == 1 else "lines" }}
 
 - **% Quality**: {{ total_percent_covered }}%
 

@@ -17,12 +17,12 @@ import { GitPathTool } from "./git_path";
 import {
   HtmlQualityReportGenerator,
   JsonReportGenerator,
+  MarkdownQualityReportGenerator,
   StringQualityReportGenerator,
   BaseReportGenerator,
 } from "./report_generator";
 import { getConfig, Tool } from "./config_parser";
-
-const VERSION = "0.1.0";
+import { VERSION } from "./generated_version";
 
 const DRIVERS: { [key: string]: new () => QualityDriver } = {
   eslint: EslintDriver,
@@ -48,6 +48,7 @@ async function main() {
     .option("--violations <driver>", "Which code quality driver to use")
     .option("--html-report <file>", "Write HTML report to this file")
     .option("--json-report <file>", "Write JSON report to this file")
+    .option("--markdown-report <file>", "Write Markdown report to this file")
     .option("--external-css-file <filename>", "Write CSS into an external file")
     .option("--compare-branch <branch>", "Branch to compare", "origin/main")
     .option(
@@ -182,6 +183,15 @@ async function main() {
   } else if (config.jsonReport) {
     reporter = new JsonReportGenerator(qualityReporter, diffReporter, config.totalPercentFloat);
     const output = fs.createWriteStream(config.jsonReport);
+    reporter.generateReport(output);
+    output.end();
+  } else if (config.markdownReport) {
+    reporter = new MarkdownQualityReportGenerator(
+      qualityReporter,
+      diffReporter,
+      config.totalPercentFloat,
+    );
+    const output = fs.createWriteStream(config.markdownReport);
     reporter.generateReport(output);
     output.end();
   } else {

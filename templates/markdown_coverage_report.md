@@ -14,9 +14,9 @@
 
 ## Summary
 
-- **Total**: {{ total_num_lines }} {% trans count=total_num_lines %}line{% pluralize %}lines{% endtrans %}
+- **Total**: {{ total_num_lines }} {{ "line" if total_num_lines == 1 else "lines" }}
 
-- **Missing**: {{ total_num_violations }} {% trans count=total_num_violations %}line{% pluralize %}lines{% endtrans %}
+- **Missing**: {{ total_num_violations }} {{ "line" if total_num_violations == 1 else "lines" }}
 
 - **Coverage**: {{ total_percent_covered }}%
 

@@ -20,65 +20,70 @@ _Automatically find lines of code in your git diff that are missing test coverag
 
 ---
 
-## 📖 Table of Contents
+## Table of Contents
 
-- [Introduction](#-introduction)
-- [Features](#-features)
-- [Installation](#-installation)
-- [Usage](#-usage)
+- [Introduction](#introduction)
+- [Features](#features)
+- [Installation](#installation)
+- [Usage](#usage)
   - [Diff Cover](#diff-cover)
   - [Diff Quality](#diff-quality)
-- [Configuration](#-configuration)
-- [Development](#-development)
-- [License](#-license)
+- [Configuration](#configuration)
+- [Development](#development)
+- [License](#license)
 
-## 🚀 Introduction
+## Introduction
 
-`diff_cover_ts` helps you maintain high code quality by focusing on what matters most: **the code you just changed**. Instead of failing builds because of low legacy coverage, this tool ensures that every new commit meets your quality standards.
+`diff_cover_ts` helps you maintain high code quality by focusing on what matters most: **the code you just changed**. Instead of failing builds because of low legacy coverage, this tool checks only modified lines.
 
-It works by comparing your current branch with a base branch (e.g., `origin/main`) and reporting coverage/quality gaps only for the modified lines.
+It compares your current branch with a base branch, such as `origin/main`, and reports coverage or quality gaps only for changed lines.
 
-## ✨ Features
+## Features
 
-- **🎯 Precision Coverage**: Report code coverage only for modified lines in your git diff.
-- **🛡️ Quality Gate**: Enforce linting checks only on changed code.
-- **🤖 Auto-Configuration**: Seamlessly detects `vite.config.ts/js` or `vitest.config.ts/js` to find coverage reports.
-- **📊 Multi-Format Support**: Compatible with `lcov`, `cobertura`, `clover`, `jacoco`, and generic XML reports.
-- **⚡ Git Integration**: Built-in git history analysis to identify modified lines accurately.
-- **🚫 Fail-Under Checks**: Set thresholds to fail CI/CD pipelines if coverage/quality is too low.
+- **Precision coverage**: report test coverage only for modified lines in a git diff.
+- **Quality gate**: enforce static-analysis checks only on changed code.
+- **Auto-configuration**: detect `vite.config.ts/js` or `vitest.config.ts/js` coverage report paths.
+- **Coverage formats**: support `lcov`, `cobertura`, `clover`, `jacoco`, and generic XML reports.
+- **Report outputs**: write console, HTML, JSON, Markdown, and GitHub annotation reports.
+- **Fail-under checks**: fail CI/CD pipelines when coverage or quality scores are below a threshold.
 
-## 📦 Installation
+## Installation
 
 ```bash
-# Using npm (Global)
+# Using npm globally
 npm install -g diff-cover
 
-# Using Bun (Global)
+# Using Bun globally
 bun add -g diff-cover
 
-# Using npm (Dev Dependency)
+# Using npm as a dev dependency
 npm install diff-cover --save-dev
 ```
 
-## 🛠 Usage
+Check the installed version:
+
+```bash
+diff-cover --version
+diff-quality --version
+```
+
+## Usage
 
 ### Diff Cover
 
-Automatically identify lines in your diff that lack test coverage.
+Automatically identify modified lines that lack test coverage.
 
-#### ⚡ Auto Configuration (Recommended)
+#### Auto Configuration (Recommended)
 
-If you are using **Vite** or **Vitest**, simply run:
+If you use **Vite** or **Vitest**, run:
 
 ```bash
 diff-cover
 ```
 
-The tool will intelligently parse your configuration files to locate the coverage report and determine the format.
+The tool parses your config files to locate coverage reports and infer the report format.
 
-#### 📝 Manual Usage
-
-You can explicitly specify the coverage report files:
+#### Manual Usage
 
 ```bash
 diff-cover coverage/lcov.info
@@ -86,33 +91,59 @@ diff-cover coverage/lcov.info
 diff-cover coverage/cobertura.xml
 ```
 
-#### ⚙️ Options
+#### Report Outputs
 
-| Option                      | Description                                                  | Default       |
-| :-------------------------- | :----------------------------------------------------------- | :------------ |
-| `--compare-branch <branch>` | Branch to compare against                                    | `origin/main` |
-| `--fail-under <score>`      | Returns a non-zero exit code if coverage is below this value | `0`           |
-| `--show-uncovered`          | Print uncovered lines to the console                         | `false`       |
-| `--expand-coverage-report`  | Append missing lines based on previous line hits             | `false`       |
-| `--ignore-staged`           | Ignore staged changes in the diff                            | `false`       |
-| `--ignore-unstaged`         | Ignore unstaged changes in the diff                          | `false`       |
-| `--include-untracked`       | Include untracked files in the analysis                      | `false`       |
-| `--exclude <patterns...>`   | Exclude files matching glob patterns                         | `[]`          |
-| `--include <patterns...>`   | Include files matching glob patterns                         | `[]`          |
-| `--html-report <file>`      | Generate an HTML report at the specified path                | `null`        |
-| `--json-report <file>`      | Generate a JSON report at the specified path                 | `null`        |
+```bash
+# HTML / JSON aliases
+diff-cover coverage/lcov.info --html-report coverage.html --json-report coverage.json
 
----
+# Markdown
+diff-cover coverage/lcov.info --markdown-report coverage.md
+
+# GitHub workflow annotations
+diff-cover coverage/lcov.info --github-annotations-report annotations.txt --annotations-type warning
+
+# Backward-compatible format option
+diff-cover coverage/lcov.info --format html:coverage.html,json:coverage.json
+```
+
+`--html-report` and `--json-report` are aliases for the corresponding `--format` entries. If both forms are provided, the explicit alias flag takes precedence.
+
+#### Options
+
+| Option                               | Description                                                 | Default       |
+| :----------------------------------- | :---------------------------------------------------------- | :------------ |
+| `--compare-branch <branch>`          | Branch to compare against                                   | `origin/main` |
+| `--fail-under <score>`               | Return a non-zero exit code if coverage is below this value | `0`           |
+| `--show-uncovered`                   | Print uncovered lines to the console                        | `false`       |
+| `--expand-coverage-report`           | Append missing lines based on previous line hits            | `false`       |
+| `--ignore-staged`                    | Ignore staged changes in the diff                           | `false`       |
+| `--ignore-unstaged`                  | Ignore unstaged changes in the diff                         | `false`       |
+| `--include-untracked`                | Include untracked files in the analysis                     | `false`       |
+| `--exclude <patterns...>`            | Exclude files matching glob patterns                        | `[]`          |
+| `--include <patterns...>`            | Include files matching glob patterns                        | `[]`          |
+| `--src-roots <directories...>`       | Source directories for JaCoCo coverage reports              | Java defaults |
+| `--diff-range-notation <range>`      | Git diff range notation (`...` or `..`)                     | `...`         |
+| `--ignore-whitespace`                | Ignore whitespace when collecting git diffs                 | `false`       |
+| `--diff-file <file>`                 | Read a diff from a file instead of invoking git             | `null`        |
+| `--format <format:path,...>`         | Backward-compatible report output map                       | `{}`          |
+| `--html-report <file>`               | Generate an HTML report                                     | `null`        |
+| `--json-report <file>`               | Generate a JSON report                                      | `null`        |
+| `--markdown-report <file>`           | Generate a Markdown report                                  | `null`        |
+| `--github-annotations-report <file>` | Generate GitHub annotation lines for missing coverage       | `null`        |
+| `--annotations-type <type>`          | GitHub annotation type (`notice`, `warning`, or `error`)    | `warning`     |
+| `--total-percent-float`              | Show total percentage rounded to 2 decimals                 | `false`       |
+| `-c, --config-file <file>`           | Read TOML configuration                                     | `null`        |
 
 ### Diff Quality
 
-Run static analysis tools and report violations only on modified lines.
+Run static-analysis tools and report violations only on modified lines.
 
 ```bash
 diff-quality report.txt --violations <driver>
 ```
 
-#### 🔌 Supported Drivers
+#### Supported Drivers
 
 - `eslint`
 - `pylint`
@@ -122,47 +153,98 @@ diff-quality report.txt --violations <driver>
 - `checkstyle`
 - `findbugs`
 
-#### ⚙️ Options
+#### Report Outputs
 
-| Option                      | Description                                                  | Default       |
-| :-------------------------- | :----------------------------------------------------------- | :------------ |
-| `--compare-branch <branch>` | Branch to compare against                                    | `origin/main` |
-| `--fail-under <score>`      | Returns a non-zero exit code if quality score is below value | `0`           |
-| `--include-untracked`       | Include untracked files                                      | `false`       |
-| `--exclude <patterns...>`   | Exclude files matching glob patterns                         | `[]`          |
-| `--html-report <file>`      | Generate an HTML report at the specified path                | `null`        |
+```bash
+diff-quality eslint-report.txt --violations eslint --html-report quality.html
+diff-quality eslint-report.txt --violations eslint --json-report quality.json
+diff-quality eslint-report.txt --violations eslint --markdown-report quality.md
+```
 
-## 💻 Development
+#### Options
+
+| Option                          | Description                                                | Default       |
+| :------------------------------ | :--------------------------------------------------------- | :------------ |
+| `--violations <driver>`         | Quality driver to use                                      | `eslint`      |
+| `--compare-branch <branch>`     | Branch to compare against                                  | `origin/main` |
+| `--fail-under <score>`          | Return a non-zero exit code if quality is below this value | `0`           |
+| `--ignore-staged`               | Ignore staged changes in the diff                          | `false`       |
+| `--ignore-unstaged`             | Ignore unstaged changes in the diff                        | `false`       |
+| `--include-untracked`           | Include untracked files                                    | `false`       |
+| `--exclude <patterns...>`       | Exclude files matching glob patterns                       | `[]`          |
+| `--include <patterns...>`       | Include files matching glob patterns                       | `[]`          |
+| `--options <options>`           | Pass options to the quality driver                         | `null`        |
+| `--report-root-path <path>`     | Root path used to relativize report paths                  | `null`        |
+| `--diff-range-notation <range>` | Git diff range notation (`...` or `..`)                    | `...`         |
+| `--ignore-whitespace`           | Ignore whitespace when collecting git diffs                | `false`       |
+| `--diff-file <file>`            | Read a diff from a file instead of invoking git            | `null`        |
+| `--html-report <file>`          | Generate an HTML report                                    | `null`        |
+| `--json-report <file>`          | Generate a JSON report                                     | `null`        |
+| `--markdown-report <file>`      | Generate a Markdown report                                 | `null`        |
+| `--total-percent-float`         | Show total percentage rounded to 2 decimals                | `false`       |
+| `-c, --config-file <file>`      | Read TOML configuration                                    | `null`        |
+
+## Configuration
+
+Both tools can read TOML configuration through `-c, --config-file`. Use `[tool.diff_cover]` for `diff-cover` and `[tool.diff_quality]` for `diff-quality`. Option names use snake_case in TOML.
+
+```toml
+[tool.diff_cover]
+compare_branch = "origin/main"
+fail_under = 90
+exclude = ["dist/**", "docs/**"]
+markdown_report = "coverage.md"
+
+[tool.diff_quality]
+violations = "eslint"
+fail_under = 95
+include = ["src/**"]
+markdown_report = "quality.md"
+```
+
+```bash
+diff-cover coverage/lcov.info -c pyproject.toml
+diff-quality eslint-report.txt -c pyproject.toml
+```
+
+## Development
 
 ### Setup
 
 ```bash
-# Install dependencies
 bun install
 ```
 
 ### Testing
 
 ```bash
-# Run test suite
 bun test
-
-# Run tests with coverage
 bun test --coverage
 ```
 
 ### Code Quality
 
-We use `oxlint` for linting and `oxfmt` for formatting. Pre-commit hooks via `husky` ensure code quality.
-
 ```bash
-# Lint code
 bun run lint
-
-# Format code
+bun run format:check
 bun run format
+bun run build
 ```
 
-## 📄 License
+### Binary Release Build
+
+```bash
+# Build all configured binary targets
+bun run build:binary
+
+# Limit local builds to selected Bun targets, useful on platforms where cross-target
+# extraction is unavailable
+BINARY_TARGETS=bun-windows-x64 bun run build:binary
+
+# PowerShell equivalent
+$env:BINARY_TARGETS = "bun-windows-x64"; bun run build:binary
+```
+
+## License
 
 This project is licensed under the MIT License.
