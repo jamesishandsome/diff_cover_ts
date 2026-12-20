@@ -20,6 +20,7 @@ export default defineConfig({
   },
   output: {
     dir: "dist",
+    chunkFileNames: "shared-[name].js",
     format: "esm",
     banner: "#!/usr/bin/env node",
   },

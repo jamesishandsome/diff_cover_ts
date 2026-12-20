@@ -8,7 +8,7 @@
   <body>
     <h1>Diff Coverage</h1>
     <p>Diff: {{ diff_name }}</p>
-    {% if src_stats %}
+    {% if total_num_lines %}
     <ul>
       <li><b>Total</b>: {{ total_num_lines }} {{ "line" if total_num_lines == 1 else "lines" }}</li>
       <li>

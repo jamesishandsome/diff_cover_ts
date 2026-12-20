@@ -46,7 +46,11 @@ export abstract class BaseReportGenerator {
     this._total_percent_float = total_percent_float;
   }
 
-  abstract generateReport(outputFile: Writable): void;
+  abstract render(): string;
+
+  generateReport(outputFile: Writable): void {
+    outputFile.write(this.render());
+  }
 
   coverageReportName(): string {
     return this._violations.name();
@@ -74,7 +78,7 @@ export abstract class BaseReportGenerator {
     const numMeasured = diffViolations.measured_lines.size;
     if (numMeasured > 0) {
       const numUncovered = diffViolations.lines.size;
-      return 100 - (numUncovered / numMeasured) * 100;
+      return ((numMeasured - numUncovered) * 100) / numMeasured;
     }
     return null;
   }
@@ -110,17 +114,14 @@ export abstract class BaseReportGenerator {
     return total;
   }
 
-  totalPercentCovered(): number {
+  rawPercentCovered(): number {
     const totalLines = this.totalNumLines();
-    if (totalLines > 0) {
-      const numCovered = totalLines - this.totalNumViolations();
-      const totalPercent = (numCovered / totalLines) * 100;
-      if (this._total_percent_float) {
-        return Math.round(totalPercent * 100) / 100;
-      }
-      return Math.floor(totalPercent);
-    }
-    return this._total_percent_float ? 100.0 : 100;
+    return totalLines ? ((totalLines - this.totalNumViolations()) * 100) / totalLines : 100;
+  }
+
+  totalPercentCovered(): number {
+    const percent = this.rawPercentCovered();
+    return this._total_percent_float ? Math.round(percent * 100) / 100 : Math.floor(percent);
   }
 
   numChangedLines(): number {
@@ -223,9 +224,8 @@ TEMPLATE_ENV.addFilter("dictsort", function (obj: any) {
 });
 
 export class JsonReportGenerator extends BaseReportGenerator {
-  generateReport(outputFile: Writable): void {
-    const jsonReportStr = JSON.stringify(this.reportDict());
-    outputFile.write(jsonReportStr);
+  render(): string {
+    return JSON.stringify(this.reportDict());
   }
 }
 
@@ -233,6 +233,7 @@ export class TemplateReportGenerator extends BaseReportGenerator {
   templatePath: string | null = null;
   cssTemplatePath: string | null = null;
   includeSnippets: boolean = false;
+  quiet = false;
   cssUrl: string | null;
 
   constructor(
@@ -245,20 +246,16 @@ export class TemplateReportGenerator extends BaseReportGenerator {
     this.cssUrl = cssUrl;
   }
 
-  generateReport(outputFile: Writable): void {
-    if (this.templatePath) {
-      const context = this._context();
-      const report = TEMPLATE_ENV.render(this.templatePath, context);
-      outputFile.write(report);
-    }
+  render(): string {
+    return this.templatePath ? TEMPLATE_ENV.render(this.templatePath, this._context()) : "";
+  }
+
+  renderCss(): string {
+    return this.cssTemplatePath ? TEMPLATE_ENV.render(this.cssTemplatePath, this._context()) : "";
   }
 
   generateCss(outputFile: Writable): void {
-    if (this.cssTemplatePath) {
-      const context = this._context();
-      const style = TEMPLATE_ENV.render(this.cssTemplatePath, context);
-      outputFile.write(style);
-    }
+    outputFile.write(this.renderCss());
   }
 
   protected _context(): any {
@@ -320,7 +317,7 @@ export class TemplateReportGenerator extends BaseReportGenerator {
 
     if (this.includeSnippets) {
       try {
-        const snippets = Snippet.loadFormattedSnippets(srcPath, stats.violation_lines);
+        const snippets = Snippet.loadFormattedSnippets(srcPath, stats.violation_lines, this.quiet);
         formattedSnippets.html = snippets.html;
         formattedSnippets.markdown = snippets.markdown;
         formattedSnippets.terminal = snippets.terminal;

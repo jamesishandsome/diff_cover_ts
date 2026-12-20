@@ -93,69 +93,76 @@ function snakeToCamelKeys(obj: Record<string, any>): Record<string, any> {
   return newObj;
 }
 
+const formatKeys: Record<string, string> = {
+  html: "htmlReport",
+  json: "jsonReport",
+  markdown: "markdownReport",
+  githubAnnotations: "githubAnnotationsReport",
+  "github-annotations": "githubAnnotationsReport",
+};
+
+function expandFormats(options: Record<string, any>, tool: Tool) {
+  const formats: Record<string, string> = {};
+  const values = Array.isArray(options.format) ? options.format : [options.format];
+  for (const value of values) {
+    if (value === undefined) continue;
+    if (typeof value !== "string" && typeof value !== "object")
+      throw new ParserError("Invalid --format");
+    const entries =
+      typeof value === "string"
+        ? value.split(",").map((item) => {
+            const colon = item.indexOf(":");
+            if (colon < 1) throw new ParserError(`Invalid --format entry: ${item}`);
+            return [item.slice(0, colon), item.slice(colon + 1)] as const;
+          })
+        : Object.entries(value);
+    for (const [name, file] of entries) {
+      const key = Object.hasOwn(formatKeys, name) ? formatKeys[name] : undefined;
+      if (!key || (key === "githubAnnotationsReport" && tool !== Tool.DIFF_COVER)) {
+        throw new ParserError(`Unsupported --format: ${name}`);
+      }
+      if (typeof file !== "string" || !file.trim())
+        throw new ParserError(`Missing --format path for ${name}`);
+      formats[key] = file;
+    }
+  }
+  return { ...formats, ...options };
+}
+
+function score(value: unknown, option: string): number {
+  const number =
+    typeof value === "string" && /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isFinite(number) || number < 0 || number > 100) {
+    throw new ParserError(`${option} must be a number between 0 and 100`);
+  }
+  return number;
+}
+
 export function getConfig(
   program: Command,
   argv: string[],
   defaults: Record<string, any>,
   tool: Tool,
 ): Record<string, any> {
-  // Parse args
-  // We assume program is already configured with options/arguments.
-  program.parse(argv); // argv should include 'node', 'script' usually?
-  // If called from main with process.argv, yes.
-
-  const opts = program.opts();
-
-  // Combine opts and args
-  const cliConfig: Record<string, any> = { ...opts };
-
-  // Handle positional args if any (specific to diff_cover_tool)
-  // We rely on caller to map args to config keys if needed,
-  // OR we standardize here.
-  // In diff_cover_tool, positional arg is 'coverage_files'.
-  // Commander stores it in program.args if configured as argument.
-  // We'll leave it to caller to extract args?
-  // But getConfig returns a merged config.
-  // Python get_config: vars(parser.parse_args(argv)).
-  // argparse puts positional args in the dict.
-  // Commander puts them in .args array, NOT in opts().
-  // Unless we use .argument('<name>')?
-  // If we use .argument(), does it go to opts()? No.
-  // But we can manually add it.
-
-  // For now, we assume cliConfig contains options.
-  // We will handle coverageFiles manually in diff_cover_tool before calling getConfig?
-  // Or we modify getConfig to handle it?
-  // Python's get_config is generic.
-
-  let fileConfig: Record<string, any> = {};
-  if (cliConfig.configFile) {
-    fileConfig = parseConfigFile(cliConfig.configFile, tool);
-    fileConfig = snakeToCamelKeys(fileConfig);
-  }
-
+  program.parse(argv);
+  const cli: Record<string, any> = {};
   const config = { ...defaults };
-
-  // Merge: defaults -> file -> cli
-  // But we need to handle None/undefined.
-  // Python: "if value is None: default; else override"
-  // In JS commander, missing options are undefined.
-
-  for (const configDict of [fileConfig, cliConfig]) {
-    for (const [key, value] of Object.entries(configDict)) {
-      if (value === undefined || value === null) {
-        if (!(key in config)) {
-          config[key] = value;
-        }
-      } else {
-        config[key] = value;
-      }
-    }
+  for (const [key, value] of Object.entries(program.opts())) {
+    if (program.getOptionValueSource(key) === "default") config[key] = value;
+    else cli[key] = value;
   }
-
-  // Normalize patterns
+  const file = cli.configFile ? snakeToCamelKeys(parseConfigFile(cli.configFile, tool)) : {};
+  // Resolve aliases within each layer so a CLI --format also overrides a TOML alias.
+  Object.assign(config, expandFormats(file, tool), expandFormats(cli, tool));
+  config.failUnder = score(config.failUnder ?? 0, "--fail-under");
+  config.failUnderFile = score(config.failUnderFile ?? 0, "--fail-under-file");
+  if (config.annotationsType && !["notice", "warning", "error"].includes(config.annotationsType)) {
+    throw new ParserError("Invalid --annotations-type");
+  }
+  if (config.diffRangeNotation && !["..", "..."].includes(config.diffRangeNotation)) {
+    throw new ParserError("Invalid --diff-range-notation");
+  }
   if (config.exclude) config.exclude = normalizePatterns(config.exclude);
   if (config.include) config.include = normalizePatterns(config.include);
-
   return config;
 }

@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
-export function findCoverageReports(): string[] {
+export function findCoverageReports(quiet = false): string[] {
   const cwd = process.cwd();
   const configFiles = ["vitest.config.ts", "vitest.config.js", "vite.config.ts", "vite.config.js"];
 
@@ -41,7 +41,7 @@ export function findCoverageReports(): string[] {
           break; // Found config, stop searching
         }
       } catch (e) {
-        console.warn(`Error reading ${configFile}:`, e);
+        if (!quiet) console.warn(`Error reading ${configFile}:`, e);
       }
     }
   }

@@ -4,33 +4,14 @@ import { XmlCoverageReporter, LcovCoverageReporter } from "./violations_reporter
 import { GitDiffReporter } from "./diff_reporter";
 import { GitDiffTool, GitDiffFileTool } from "./git_diff";
 import { GitPathTool } from "./git_path";
-import {
-  GitHubAnnotationReportGenerator,
-  HtmlReportGenerator,
-  JsonReportGenerator,
-  MarkdownReportGenerator,
-  StringReportGenerator,
-} from "./report_generator";
+import { addReportOptions, runReports } from "./cli_reports";
 import { getConfig, Tool } from "./config_parser";
 import { findCoverageReports } from "./auto_config";
 import { VERSION } from "./generated_version";
 
-function formatType(value: string, previous: Record<string, string>): Record<string, string> {
-  const format = previous || {};
-  if (!value) return format;
-
-  const items = value.split(",");
-  for (const item of items) {
-    const parts = item.split(":");
-    if (parts.length >= 2) {
-      format[parts[0]!] = parts.slice(1).join(":");
-    }
-  }
-  return format;
-}
-
 async function main() {
   const program = new Command();
+  addReportOptions(program);
 
   program
     .name("diff-cover")
@@ -39,16 +20,12 @@ async function main() {
 
   program
     .argument("[coverage_files...]", "coverage report files (XML or lcov.info)")
-    .option("--format <value>", "Format to use", formatType)
+    .option("--fail-on-no-coverage", "Fail when changed lines have no matching coverage data")
     .option("--show-uncovered", "Show uncovered lines on the console")
     .option(
       "--expand-coverage-report",
       "Append missing lines in coverage reports based on the hits of the previous line",
     )
-    .option("--external-css-file <filename>", "Write CSS into an external file")
-    .option("--html-report <file>", "Write HTML report to this file")
-    .option("--json-report <file>", "Write JSON report to this file")
-    .option("--markdown-report <file>", "Write Markdown report to this file")
     .option("--github-annotations-report <file>", "Write GitHub annotations to this file")
     .addOption(
       new Option("--annotations-type <type>", "GitHub annotation type")
@@ -56,11 +33,6 @@ async function main() {
         .default("warning"),
     )
     .option("--compare-branch <branch>", "Branch to compare", "origin/main")
-    .option(
-      "--fail-under <score>",
-      "Returns an error code if coverage or quality score is below this value",
-      parseFloat,
-    )
     .option("--ignore-staged", "Ignores staged changes")
     .option("--ignore-unstaged", "Ignores unstaged changes")
     .option("--include-untracked", "Include untracked files")
@@ -76,7 +48,6 @@ async function main() {
         .default("..."),
     )
     .option("--ignore-whitespace", "When getting a diff ignore any and all whitespace")
-    .option("-q, --quiet", "Only print errors and failures")
     .option("-c, --config-file <file>", "The configuration file to use")
     .option("--diff-file <file>", "The diff file to use")
     .option(
@@ -121,9 +92,10 @@ async function main() {
 
   if (coverageFiles.length === 0) {
     // Try to auto-detect coverage reports from vite/vitest config
-    const autoDetected = findCoverageReports();
+    const autoDetected = findCoverageReports(config.quiet);
     if (autoDetected.length > 0) {
-      console.log(`Auto-detected coverage reports: ${autoDetected.join(", ")}`);
+      if (!config.quiet)
+        console.error(`Auto-detected coverage reports: ${autoDetected.join(", ")}`);
       coverageFiles = autoDetected;
     } else {
       console.error("No coverage files provided and none could be auto-detected from config.");
@@ -137,7 +109,7 @@ async function main() {
   for (const file of coverageFiles) {
     try {
       const content = fs.readFileSync(file, "utf-8");
-      if (content.trim().startsWith("<?xml") || file.endsWith(".xml")) {
+      if (content.trimStart().startsWith("<") || file.toLowerCase().endsWith(".xml")) {
         xmlRoots.push(content);
       } else {
         lcovRoots.push(content);
@@ -176,84 +148,10 @@ async function main() {
     config.include,
   );
 
-  const reportFormats = { ...config.format };
-  if (config.htmlReport) {
-    reportFormats.html = config.htmlReport;
-  }
-  if (config.jsonReport) {
-    reportFormats.json = config.jsonReport;
-  }
-  if (config.markdownReport) {
-    reportFormats.markdown = config.markdownReport;
-  }
-  if (config.githubAnnotationsReport) {
-    reportFormats.githubAnnotations = config.githubAnnotationsReport;
-  }
-
-  if (reportFormats.html) {
-    const htmlReportPath = reportFormats.html;
-    const reporter = new HtmlReportGenerator(
-      coverage,
-      diffReporter,
-      config.externalCssFile,
-      config.totalPercentFloat,
-    );
-    const output = fs.createWriteStream(htmlReportPath);
-    reporter.generateReport(output);
-    output.end();
-
-    if (config.externalCssFile) {
-      const cssOutput = fs.createWriteStream(config.externalCssFile);
-      reporter.generateCss(cssOutput);
-      cssOutput.end();
-    }
-  }
-
-  if (reportFormats.json) {
-    const jsonReportPath = reportFormats.json;
-    const reporter = new JsonReportGenerator(coverage, diffReporter, config.totalPercentFloat);
-    const output = fs.createWriteStream(jsonReportPath);
-    reporter.generateReport(output);
-    output.end();
-  }
-
-  if (reportFormats.markdown) {
-    const markdownReportPath = reportFormats.markdown;
-    const reporter = new MarkdownReportGenerator(coverage, diffReporter, config.totalPercentFloat);
-    const output = fs.createWriteStream(markdownReportPath);
-    reporter.generateReport(output);
-    output.end();
-  }
-
-  if (reportFormats.githubAnnotations) {
-    const annotationsReportPath = reportFormats.githubAnnotations;
-    const reporter = new GitHubAnnotationReportGenerator(
-      coverage,
-      diffReporter,
-      config.annotationsType,
-      config.totalPercentFloat,
-    );
-    const output = fs.createWriteStream(annotationsReportPath);
-    reporter.generateReport(output);
-    output.end();
-  }
-
-  const stringReporter = new StringReportGenerator(
-    coverage,
-    diffReporter,
-    config.showUncovered,
-    config.totalPercentFloat,
-  );
-  stringReporter.generateReport(process.stdout);
-
-  const percent = stringReporter.totalPercentCovered();
-  if (percent < config.failUnder) {
-    console.error(`Failure: Coverage (${percent}%) is below the threshold (${config.failUnder}%)`);
-    process.exit(1);
-  }
+  runReports(Tool.DIFF_COVER, coverage, diffReporter, config);
 }
 
 main().catch((error) => {
-  console.error(error);
-  process.exit(1);
+  console.error(error.message);
+  process.exitCode = 1;
 });

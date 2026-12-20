@@ -35,6 +35,35 @@ export abstract class BaseViolationReporter {
   }
 }
 
+function parseCoverageXml(content: string): Document {
+  const errors: string[] = [];
+  const doc = new DOMParser({
+    errorHandler: (_level, message) => errors.push(message),
+  }).parseFromString(content, "text/xml");
+  const root = doc?.documentElement;
+  if (errors.length || !root)
+    throw new Error(`Invalid XML: ${errors[0] ?? "missing root element"}`);
+
+  const clover = root.hasAttribute("clover");
+  const jacoco = root.tagName === "report" && root.hasAttribute("name");
+  const [selector, number, hits] = clover
+    ? (['//file[@path]/line[@type="stmt" or @type="cond"]', "num", "count"] as const)
+    : jacoco
+      ? (["//package/sourcefile[@name]/line", "nr", "ci"] as const)
+      : (["//class[@filename]/lines/line", "number", "hits"] as const);
+  const lines = xpath.select(selector, doc) as Element[];
+  if (!lines.length) throw new Error("Invalid XML coverage report: no supported line records");
+  for (const line of lines) {
+    if (
+      !/^[1-9]\d*$/.test(line.getAttribute(number) ?? "") ||
+      !/^\d+$/.test(line.getAttribute(hits) ?? "")
+    ) {
+      throw new Error(`Invalid XML coverage line: expected ${number} and ${hits}`);
+    }
+  }
+  return doc;
+}
+
 export class XmlCoverageReporter extends BaseViolationReporter {
   private _xmlRoots: Document[];
   private _srcRoots: string[];
@@ -52,9 +81,7 @@ export class XmlCoverageReporter extends BaseViolationReporter {
     expandCoverageReport: boolean = false,
   ) {
     super("XML");
-    this._xmlRoots = xmlContentList.map((content) =>
-      new DOMParser().parseFromString(content, "text/xml"),
-    );
+    this._xmlRoots = xmlContentList.map(parseCoverageXml);
     this._srcRoots = srcRoots || [""];
     this._expandCoverageReport = expandCoverageReport;
     this._xmlCache = Array.from({ length: this._xmlRoots.length });
@@ -135,7 +162,7 @@ export class XmlCoverageReporter extends BaseViolationReporter {
 
     const files = allFiles.filter((fileTree) => {
       const p = fileTree.getAttribute("path");
-      return p && GitPathTool.relativePath(p) === srcPath;
+      return p && toUnixPath(GitPathTool.relativePath(p)) === srcPath;
     });
 
     if (files.length === 0) return null;
@@ -166,7 +193,7 @@ export class XmlCoverageReporter extends BaseViolationReporter {
 
     for (const root of this._srcRoots) {
       const joined = path.join(root, packageName, fileName);
-      const rel = GitPathTool.relativePath(joined);
+      const rel = toUnixPath(GitPathTool.relativePath(joined));
       if (rel.toLowerCase() === normSrcPath) {
         return true;
       }
@@ -223,7 +250,7 @@ export class XmlCoverageReporter extends BaseViolationReporter {
         lineNodes = XmlCoverageReporter._getSrcPathLineNodesClover(xmlDocument, srcPath);
         numberAttr = "num";
         hitsAttr = "count";
-      } else if (root.hasAttribute("name")) {
+      } else if (root.tagName === "report" && root.hasAttribute("name")) {
         // Jacoco has name attribute on root report?
         // DTD says report has name.
         lineNodes = this._getSrcPathLineNodesJacoco(xmlDocument, srcPath);
@@ -310,6 +337,7 @@ export class LcovCoverageReporter extends BaseViolationReporter {
     // Parse LCOV content
     const lines = content.split(/\r\n|\r|\n/);
     let sourceFile: string | null = null;
+    let hasLines = false;
 
     for (const line of lines) {
       const trimmed = line.trim();
@@ -319,25 +347,22 @@ export class LcovCoverageReporter extends BaseViolationReporter {
       const value = rest.join(":");
 
       if (directive === "SF") {
+        if (!value.trim()) throw new Error("Invalid LCOV source path");
         sourceFile = toUnixPath(GitPathTool.relativePath(value));
+      } else if (directive === "end_of_record") {
+        sourceFile = null;
       } else if (directive === "DA") {
-        if (sourceFile && value) {
-          const parts = value.split(",");
-          const lineNo = parseInt(parts[0]!, 10);
-          const executions = parseInt(parts[1]!, 10);
-
-          if (!this._lcovReport[sourceFile]) {
-            this._lcovReport[sourceFile] = {};
-          }
-
-          if (!this._lcovReport[sourceFile]![lineNo]) {
-            this._lcovReport[sourceFile]![lineNo] = 0;
-          }
-          this._lcovReport[sourceFile]![lineNo]! += executions;
+        if (!sourceFile || !/^[1-9]\d*,\d+(?:,[^,]+)?$/.test(value)) {
+          throw new Error(`Invalid LCOV line record: ${trimmed}`);
         }
+        const [lineNo, executions] = value.split(",").map(Number);
+        const report = (this._lcovReport[sourceFile] ??= {});
+        report[lineNo!] = (report[lineNo!] ?? 0) + executions!;
+        hasLines = true;
       }
       // Ignore others for now
     }
+    if (!hasLines) throw new Error("Invalid LCOV report: expected SF and DA records");
   }
 
   override violations(srcPath: string): Violation[] {
@@ -390,7 +415,7 @@ export abstract class QualityDriver {
 export class QualityReporter extends BaseViolationReporter {
   private violationsDict: { [key: string]: Violation[] } = {};
   private driverToolInstalled: boolean | null = null;
-  private reports: string[] | null = null;
+  private readonly hasReports: boolean;
 
   constructor(
     public driver: QualityDriver,
@@ -398,7 +423,8 @@ export class QualityReporter extends BaseViolationReporter {
     public options: string | null = null,
   ) {
     super(driver.name);
-    this.reports = reports;
+    this.hasReports = reports !== null;
+    if (reports) this.violationsDict = driver.parseReports(reports);
   }
 
   override violations(srcPath: string): Violation[] {
@@ -410,10 +436,7 @@ export class QualityReporter extends BaseViolationReporter {
     const relativeSrcPath = toUnixPath(GitPathTool.relativePath(srcPath));
 
     if (!this.violationsDict[relativeSrcPath]) {
-      if (this.reports) {
-        this.violationsDict = this.driver.parseReports(this.reports);
-        return this.violationsDict[relativeSrcPath] || [];
-      }
+      if (this.hasReports) return [];
 
       if (!fs.existsSync(relativeSrcPath)) {
         this.violationsDict[relativeSrcPath] = [];
@@ -439,6 +462,7 @@ export class QualityReporter extends BaseViolationReporter {
         const newViolations = this.driver.parseReports([output]);
         // merge
         Object.assign(this.violationsDict, newViolations);
+        this.violationsDict[relativeSrcPath] ??= [];
       } catch (e: any) {
         console.error(e.message);
         throw e;

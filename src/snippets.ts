@@ -154,8 +154,9 @@ export class Snippet {
   static loadFormattedSnippets(
     srcPath: string,
     violationLines: number[],
+    quiet = false,
   ): { html: string[]; markdown: string[]; terminal: string[] } {
-    const snippets = Snippet.loadSnippets(srcPath, violationLines);
+    const snippets = Snippet.loadSnippets(srcPath, violationLines, quiet);
     return {
       html: snippets.map((s) => s.html()),
       markdown: snippets.map((s) => s.markdown()),
@@ -163,7 +164,7 @@ export class Snippet {
     };
   }
 
-  static loadContents(srcPath: string): string {
+  static loadContents(srcPath: string, quiet = false): string {
     const relativePath = GitPathTool.relativePath(srcPath);
     let buffer: Buffer;
     try {
@@ -173,7 +174,7 @@ export class Snippet {
       try {
         buffer = fs.readFileSync(srcPath);
       } catch {
-        console.warn(`Could not read file ${srcPath}`);
+        if (!quiet) console.warn(`Could not read file ${srcPath}`);
         return "";
       }
     }
@@ -185,16 +186,17 @@ export class Snippet {
       const decoder = new TextDecoder(encoding);
       return decoder.decode(buffer);
     } catch {
-      console.warn(
-        `Could not decode file ${srcPath} with encoding ${encoding}. Falling back to utf-8 replace.`,
-      );
+      if (!quiet)
+        console.warn(
+          `Could not decode file ${srcPath} with encoding ${encoding}. Falling back to utf-8 replace.`,
+        );
       const decoder = new TextDecoder("utf-8", { fatal: false });
       return decoder.decode(buffer);
     }
   }
 
-  static loadSnippets(srcPath: string, violationLines: number[]): Snippet[] {
-    const contents = Snippet.loadContents(srcPath);
+  static loadSnippets(srcPath: string, violationLines: number[], quiet = false): Snippet[] {
+    const contents = Snippet.loadContents(srcPath, quiet);
     if (!contents) return [];
 
     const srcLines = contents.split(/\r?\n/);

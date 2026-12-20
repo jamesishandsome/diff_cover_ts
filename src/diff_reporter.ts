@@ -35,7 +35,7 @@ export abstract class BaseDiffReporter {
 
   protected isPathExcluded(p: string): boolean {
     const include = this._include;
-    if (include) {
+    if (include?.length) {
       let isIncluded = false;
       for (const pattern of include) {
         if (minimatch(p, pattern)) {
@@ -49,21 +49,22 @@ export abstract class BaseDiffReporter {
     }
 
     const exclude = this._exclude;
-    if (!exclude) {
+    if (!exclude?.length) {
       return false;
     }
 
     const basename = path.basename(p);
-    if (this._fnmatch(basename, exclude)) {
+    if (this._fnmatch(p, exclude) || this._fnmatch(basename, exclude)) {
       return true;
     }
 
-    const absolutePath = path.resolve(p);
+    const absolutePath = toUnixPath(path.resolve(p));
     return this._fnmatch(absolutePath, exclude);
   }
 }
 
 export class GitDiffReporter extends BaseDiffReporter {
+  readonly excludedPaths = new Set<string>();
   private _compareBranch: string;
   private _gitDiffTool: GitDiffTool | null;
   private _ignoreStaged: boolean;
@@ -112,6 +113,7 @@ export class GitDiffReporter extends BaseDiffReporter {
 
   clearCache() {
     this._diffDict = null;
+    this.excludedPaths.clear();
   }
 
   srcPathsChanged(): string[] {
@@ -191,11 +193,13 @@ export class GitDiffReporter extends BaseDiffReporter {
 
   private _validatePathToDiff(srcPath: string): boolean {
     if (this.isPathExcluded(srcPath)) {
+      this.excludedPaths.add(srcPath);
       return false;
     }
 
     const ext = path.extname(srcPath).slice(1).toLowerCase();
     if (this._supportedExtensions && !this._supportedExtensions.includes(ext)) {
+      this.excludedPaths.add(srcPath);
       return false;
     }
     return true;

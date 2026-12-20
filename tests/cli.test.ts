@@ -65,9 +65,10 @@ function makeQuotedPathFixture() {
   return { dir, ascii, unicode, diffPath };
 }
 
-function runCli(script: string, args: string[]) {
+function runCli(script: string, args: string[], env: Record<string, string> = {}) {
   return spawnSync(bun, [path.join(repoRoot, script), ...args], {
     cwd: repoRoot,
+    env: { ...process.env, ...env },
     encoding: "utf-8",
   });
 }
@@ -79,6 +80,207 @@ afterEach(() => {
 });
 
 describe("CLI release contracts", () => {
+  test.each(["cover", "quality"])("diff-%s writes all reports even on failure", async (tool) => {
+    const f = makeFixture();
+    const out = path.join(f.dir, "nested", "report");
+    const summary = path.join(f.dir, "summary.md");
+    writeFileSync(summary, "Existing step\n");
+    const result = runCli(
+      `src/diff_${tool}_tool.ts`,
+      [
+        tool === "cover" ? f.coveragePath : f.qualityPath,
+        "--diff-file",
+        f.diffPath,
+        "--fail-under",
+        "80.5",
+        "--quiet",
+        "--github-summary",
+        "--format",
+        `html:${out}.html,json:${out}.json`,
+        "--markdown-report",
+        `${out}.md`,
+        "--external-css-file",
+        `${out}.css`,
+        ...(tool === "cover" ? ["--github-annotations-report", `${out}.txt`] : []),
+      ],
+      { GITHUB_STEP_SUMMARY: summary },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("threshold (80.5%)");
+    expect((await Bun.file(`${out}.json`).json()).total_num_violations).toBe(1);
+    expect(await Bun.file(`${out}.md`).text()).toContain(
+      tool === "cover" ? "Missing lines 2" : "Unexpected uncovered line",
+    );
+    expect(await Bun.file(`${out}.html`).text()).toContain('href="report.css"');
+    expect(Bun.file(`${out}.css`).size).toBeGreaterThan(0);
+    if (tool === "cover") expect(await Bun.file(`${out}.txt`).text()).toContain("::warning");
+    const text = await Bun.file(summary).text();
+    expect(text).toStartWith("Existing step\n");
+    expect(text).toContain(f.sourceRelPath);
+    expect(text).toContain("**Failed**");
+  });
+
+  test.each(["cover", "quality"])(
+    "diff-%s enforces file scores and keeps stdout JSON clean",
+    (tool) => {
+      const { dir, ascii, unicode, diffPath } = makeQuotedPathFixture();
+      const file = path.join(dir, "input.txt");
+      writeFileSync(
+        file,
+        tool === "cover"
+          ? `SF:${ascii}\nDA:2,1\nend_of_record\nSF:${unicode}\nDA:2,0\nend_of_record\n`
+          : `${unicode}: line 2, col 1, Error\n`,
+      );
+      const result = runCli(`src/diff_${tool}_tool.ts`, [
+        file,
+        "--diff-file",
+        diffPath,
+        "--json-report",
+        "-",
+        "--debug",
+        "--fail-under",
+        "50",
+        "--fail-under-file",
+        "1",
+      ]);
+      expect(result.status).toBe(1);
+      expect(JSON.parse(result.stdout).total_percent_covered).toBe(50);
+      expect(result.stderr).toContain("[debug] Matched files: 2");
+      expect(result.stderr).toContain(`Failure: ${unicode}`);
+      expect(result.stderr).not.toContain(`Failure: ${ascii}`);
+    },
+  );
+
+  test("strict mode distinguishes unmatched coverage from an empty diff", () => {
+    const f = makeFixture();
+    writeFileSync(f.coveragePath, "SF:other.ts\nDA:2,1\nend_of_record\n");
+    const args = [f.coveragePath, "--diff-file", f.diffPath];
+    const normal = runCli("src/diff_cover_tool.ts", [...args, "--debug"]);
+    expect(normal.status).toBe(0);
+    expect(normal.stdout).toContain("No lines with coverage information");
+    expect(normal.stdout).not.toContain("Coverage: 100%");
+    expect(normal.stderr).toContain("Warning: No coverage data");
+    expect(normal.stderr).toContain(f.sourceRelPath);
+    const strict = runCli("src/diff_cover_tool.ts", [...args, "--fail-on-no-coverage", "--quiet"]);
+    expect(strict.status).toBe(1);
+    expect(strict.stderr).toContain("Failure: No coverage data");
+    expect(strict.stdout).toBe("");
+    writeFileSync(f.diffPath, "");
+    const empty = runCli("src/diff_cover_tool.ts", [...args, "--fail-on-no-coverage", "--quiet"]);
+    expect(empty.status).toBe(0);
+    expect(empty.stderr).toBe("");
+    expect(empty.stdout).toBe("");
+  }, 15000);
+
+  test("CLI options override TOML without Commander defaults masking it", async () => {
+    const f = makeFixture();
+    const config = path.join(f.dir, "test.toml");
+    const annotations = path.join(f.dir, "annotations.txt");
+    writeFileSync(
+      config,
+      `[tool.diff_cover]\ncompare_branch = 'develop'\ndiff_range_notation = '..'\nannotations_type = 'notice'\nfail_under = 100\njson_report = '${path.join(f.dir, "ignored.json")}'\n`,
+    );
+    const result = runCli("src/diff_cover_tool.ts", [
+      f.coveragePath,
+      "--diff-file",
+      f.diffPath,
+      "-c",
+      config,
+      "--fail-under",
+      "0",
+      "--format",
+      "json:-",
+      "--github-annotations-report",
+      annotations,
+    ]);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout).diff_name).toContain("develop");
+    expect(await Bun.file(annotations).text()).toContain("::notice");
+  });
+
+  test.each([
+    ["--fail-under", "abc"],
+    ["--fail-under", "10x"],
+    ["--fail-under-file", "101"],
+    ["--fail-under", "-1"],
+    ["--format", "bogus:out"],
+    ["--format", "json:"],
+  ])("rejects %s %s", (option, value) => {
+    const result = runCli("src/diff_cover_tool.ts", [option, value]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(option);
+  });
+
+  test("summary requires a GitHub step summary path", () => {
+    const f = makeFixture();
+    const result = runCli(
+      "src/diff_cover_tool.ts",
+      [f.coveragePath, "--diff-file", f.diffPath, "--github-summary"],
+      { GITHUB_STEP_SUMMARY: "" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("GITHUB_STEP_SUMMARY");
+  });
+
+  test("an invalid second report cannot pass as full coverage", () => {
+    const f = makeFixture();
+    const result = runCli("src/diff_cover_tool.ts", [
+      f.coveragePath,
+      f.sourceRelPath,
+      "--diff-file",
+      f.diffPath,
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Invalid LCOV");
+  });
+
+  test("TOML thresholds are validated and excluded files do not trigger strict mode", () => {
+    const f = makeFixture();
+    const config = path.join(f.dir, "config.toml");
+    const args = [f.coveragePath, "--diff-file", f.diffPath, "-c", config];
+    writeFileSync(config, "[tool.diff_cover]\nfail_under_file = nan\n");
+    const invalid = runCli("src/diff_cover_tool.ts", args);
+    expect(invalid.status).toBe(1);
+    expect(invalid.stderr).toContain("--fail-under-file");
+    writeFileSync(
+      config,
+      `[tool.diff_cover]\nexclude = ['${path.basename(f.dir)}/**']\nfail_on_no_coverage = true\ndebug = true\n`,
+    );
+    const excluded = runCli("src/diff_cover_tool.ts", args);
+    expect(excluded.status).toBe(0);
+    expect(excluded.stderr).toContain("Excluded files: 1");
+  }, 10000);
+
+  test("empty filters keep all lines and gates use the unrounded score", async () => {
+    const f = makeFixture();
+    const config = path.join(f.dir, "config.toml");
+    const summary = path.join(f.dir, "summary.md");
+    writeFileSync(
+      config,
+      "[tool.diff_cover]\ninclude = []\nexclude = []\nfail_under = 66.6\nfail_under_file = 66.6\n",
+    );
+    writeFileSync(
+      f.diffPath,
+      `diff --git a/${f.sourceRelPath} b/${f.sourceRelPath}\n@@ -0,0 +1,3 @@\n+first\n+second\n+third\n`,
+    );
+    const args = [f.coveragePath, "--diff-file", f.diffPath, "-c", config];
+    const pass = runCli("src/diff_cover_tool.ts", [...args, "--github-summary"], {
+      GITHUB_STEP_SUMMARY: summary,
+    });
+    expect(pass.status).toBe(0);
+    expect(pass.stdout).toContain("Coverage: 66%");
+    expect(await Bun.file(summary).text()).toContain("**Passed**");
+    const fail = runCli("src/diff_cover_tool.ts", [
+      ...args,
+      "--total-percent-float",
+      "--fail-under",
+      "66.67",
+    ]);
+    expect(fail.status).toBe(1);
+    expect(fail.stderr).toContain("threshold (66.67%)");
+  }, 10000);
+
   test("diff-cover counts Git-quoted UTF-8 paths toward --fail-under (#11)", () => {
     const { dir, ascii, unicode, diffPath } = makeQuotedPathFixture();
     const coveragePath = path.join(dir, "lcov.info");

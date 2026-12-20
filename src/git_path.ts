@@ -6,6 +6,10 @@ export class GitPathTool {
   private static _cwd: string | null = null;
   private static _root: string | null = null;
 
+  static get root(): string | null {
+    return this._root;
+  }
+
   static setCwd(cwd: string | null) {
     if (!cwd) {
       cwd = process.cwd();

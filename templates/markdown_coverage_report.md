@@ -2,7 +2,7 @@
 
 ## Diff: {{ diff_name }}
 
-{% if src_stats %}
+{% if total_num_lines %}
 {% for src_path, stats in src_stats|dictsort %}
 {% if stats.percent_covered < 100 %}
 

@@ -43,7 +43,7 @@ async function buildWithBun(tool: ReleaseTool, target: string, outfile: string):
 }
 
 export async function buildRelease(options: BuildReleaseOptions = {}): Promise<void> {
-  const outDir = options.outDir ?? "dist";
+  const outDir = options.outDir ?? "release";
   const targets = options.targets ?? targetsFromEnv() ?? TARGETS;
   const tools = options.tools ?? TOOLS;
   const build = options.build ?? buildWithBun;

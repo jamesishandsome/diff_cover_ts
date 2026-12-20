@@ -1,6 +1,8 @@
 import { describe, expect, test, jest, beforeEach } from "bun:test";
 import {
   QualityReporter,
+  XmlCoverageReporter,
+  LcovCoverageReporter,
   EslintDriver,
   Violation,
   QualityDriver,
@@ -35,6 +37,42 @@ const mockReadFileSync = jest.fn();
     absolutePath: (p: string) => p,
   },
 }));
+
+describe("Coverage report validation", () => {
+  test.each(["", "not a report", "DA:2,1", "SF:\nDA:1,1", "SF:file.ts\nDA:1,1\nDA:2,abc"])(
+    "rejects invalid LCOV: %s",
+    (input) => {
+      expect(() => new LcovCoverageReporter([input])).toThrow("Invalid LCOV");
+    },
+  );
+
+  test("supports checksums and merges hits from multiple LCOV reports", () => {
+    const reports = new LcovCoverageReporter([
+      "SF:file.ts\nDA:2,0,checksum\n",
+      "SF:file.ts\nDA:2,1\n",
+    ]);
+    expect(reports.measuredLines("file.ts")).toEqual([2]);
+    expect(reports.violations("file.ts")).toEqual([]);
+  });
+
+  test.each([
+    '<coverage><class filename="file.ts"><lines><line number="2" hits="0"/></lines></class></coverage>',
+    '<coverage clover="4"><file path="file.ts"><line type="stmt" num="2" count="0"/></file></coverage>',
+    '<report name="demo"><package name=""><sourcefile name="file.ts"><line nr="2" ci="0"/></sourcefile></package></report>',
+  ])("accepts supported XML: %s", (input) => {
+    const report = new XmlCoverageReporter([input]);
+    expect(report.measuredLines("file.ts")).toEqual([2]);
+    expect(report.violations("file.ts")[0]?.line).toBe(2);
+  });
+
+  test.each([
+    "<html/>",
+    "<coverage>",
+    '<coverage><class filename="file.ts"><lines><line number="1" hits="NaN"/></lines></class></coverage>',
+  ])("rejects invalid XML: %s", (input) => {
+    expect(() => new XmlCoverageReporter([input])).toThrow("Invalid XML");
+  });
+});
 
 describe("QualityReporter", () => {
   let mockExecute: jest.Mock;
@@ -106,6 +144,8 @@ describe("QualityReporter", () => {
     reporter.violations("test.js");
 
     expect(mockExecute).toHaveBeenCalledWith(["mock_cmd", "--option", "value", "test.js"], [0]);
+    reporter.violations("test.js");
+    expect(mockExecute).toHaveBeenCalledTimes(1);
   });
 
   test("should return empty if file does not exist", () => {

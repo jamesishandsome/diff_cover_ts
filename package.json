@@ -25,10 +25,12 @@
   },
   "files": [
     "CHANGELOG.md",
-    "dist",
     "LICENSE",
     "README.md",
     "README_zh.md",
+    "dist/diff-cover.js",
+    "dist/diff-quality.js",
+    "dist/shared-*.js",
     "docs/releases/*.md"
   ],
   "type": "module",
