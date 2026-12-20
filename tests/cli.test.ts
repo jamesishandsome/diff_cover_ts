@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -66,11 +65,18 @@ function makeQuotedPathFixture() {
 }
 
 function runCli(script: string, args: string[], env: Record<string, string> = {}) {
-  return spawnSync(bun, [path.join(repoRoot, script), ...args], {
+  // The command runner unit tests mock node:child_process in the same Bun process.
+  const result = Bun.spawnSync([bun, path.join(repoRoot, script), ...args], {
     cwd: repoRoot,
     env: { ...process.env, ...env },
-    encoding: "utf-8",
+    stdout: "pipe",
+    stderr: "pipe",
   });
+  return {
+    status: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  };
 }
 
 afterEach(() => {
