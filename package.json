@@ -24,10 +24,12 @@
     "diff-quality": "./dist/diff-quality.js"
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "LICENSE",
     "README.md",
-    "README_zh.md"
+    "README_zh.md",
+    "docs/releases/*.md"
   ],
   "type": "module",
   "module": "index.ts",

@@ -16,6 +16,8 @@ _自动检查 git diff 中新增或修改的代码行是否缺少测试覆盖率
 
 [English](./README.md) | [简体中文](./README_zh.md)
 
+[更新日志](./CHANGELOG.md) | [v2.1.0 发布说明](./docs/releases/v2.1.0.md)
+
 </div>
 
 ---

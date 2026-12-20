@@ -16,6 +16,8 @@ _Automatically find lines of code in your git diff that are missing test coverag
 
 [English](./README.md) | [简体中文](./README_zh.md)
 
+[Changelog](./CHANGELOG.md) | [v2.1.0 release notes](./docs/releases/v2.1.0.md)
+
 </div>
 
 ---
