@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { minimatch } from "minimatch";
 import { GitDiffTool, GitDiffError } from "./git_diff";
-import { toUnixPath } from "./util";
+import { toUnescapedFilename, toUnixPath } from "./util";
 
 export abstract class BaseDiffReporter {
   protected _name: string;
@@ -201,7 +201,8 @@ export class GitDiffReporter extends BaseDiffReporter {
     return true;
   }
 
-  private static SRC_FILE_RE = /^diff --git "?a\/.*"? "?b\/([^"\n]*)"?/;
+  // Keep the destination's quotes until Git escapes have been decoded.
+  private static SRC_FILE_RE = /^diff --git (?:"a\/.*"|a\/[^"]*) ("b\/.*"|b\/[^"]+)$/;
   private static MERGE_CONFLICT_RE = /^diff --cc ([^\n]*)/;
   private static HUNK_LINE_RE = /\+([0-9]*)/;
 
@@ -275,19 +276,11 @@ export class GitDiffReporter extends BaseDiffReporter {
   }
 
   private _parseSourceLine(line: string): string {
-    let regex: RegExp;
-    if (line.includes("--git")) {
-      regex = GitDiffReporter.SRC_FILE_RE;
-    } else if (line.includes("--cc")) {
-      regex = GitDiffReporter.MERGE_CONFLICT_RE;
-    } else {
-      throw new GitDiffError(`Do not recognize format of source in line '${line}'`);
-    }
+    const destination = line.match(GitDiffReporter.SRC_FILE_RE)?.[1];
+    if (destination) return toUnescapedFilename(destination).slice(2); // Strip b/.
 
-    const match = line.match(regex);
-    if (match && match[1]) {
-      return match[1];
-    }
+    const mergePath = line.match(GitDiffReporter.MERGE_CONFLICT_RE)?.[1];
+    if (mergePath) return toUnescapedFilename(mergePath);
 
     throw new GitDiffError(`Could not parse source path in line '${line}'`);
   }

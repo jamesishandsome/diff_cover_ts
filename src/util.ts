@@ -12,39 +12,31 @@ export function toUnixPaths(paths: string[]): string[] {
   return paths.map(toUnixPath);
 }
 
+const gitEscapes: Record<string, string> = {
+  a: "\x07",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+};
+
 export function toUnescapedFilename(filename: string): string {
   if (!(filename.startsWith('"') && filename.endsWith('"'))) {
     return filename;
   }
 
-  const unquoted = filename.slice(1, -1);
-  let result = "";
-  let i = 0;
-  while (i < unquoted.length) {
-    if (unquoted[i] === "\\" && i + 1 < unquoted.length) {
-      const nextChar = unquoted[i + 1]!;
-      const map: { [key: string]: string } = {
-        "\\": "\\",
-        '"': '"',
-        a: "a", // Python implementation maps 'a' to 'a' ??? Wait.
-        // Python: "a": "a"
-        // It seems the python implementation maps \a to a, not \a (bell).
-        // Let's check the python code again.
-        // "a": "a", "n": "\n", etc.
-        n: "\n",
-        t: "\t",
-        r: "\r",
-        b: "\b",
-        f: "\f",
-      };
-      // Python implementation: .get(next_char, next_char)
-      // So if it's not in map, just return next_char.
-      result += map[nextChar] ?? nextChar;
-      i += 2;
-    } else {
-      result += unquoted[i];
-      i += 1;
-    }
-  }
-  return result;
+  return filename
+    .slice(1, -1)
+    .replace(/(?:\\[0-3][0-7]{2})+|\\(.)/g, (escape, char: string | undefined) => {
+      if (char !== undefined) return gitEscapes[char] ?? char;
+
+      // Git quotes individual bytes, so decode each run together as UTF-8.
+      const bytes = escape
+        .slice(1)
+        .split("\\")
+        .map((octal) => parseInt(octal, 8));
+      return Buffer.from(bytes).toString("utf8");
+    });
 }

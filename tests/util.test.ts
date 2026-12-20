@@ -31,8 +31,14 @@ describe("util", () => {
     expect(toUnescapedFilename('"\\n\\t"')).toBe("\n\t");
   });
 
-  it("toUnescapedFilename should handle octal escapes (not implemented but should pass through or similar)", () => {
-    // Current implementation is simple char map
-    expect(toUnescapedFilename('"\\a"')).toBe("a");
+  it("decodes consecutive Git octal bytes as UTF-8, including mixed escapes", () => {
+    expect(toUnescapedFilename(String.raw`"\346\265\213\350\257\225/\303\274n\303\257\".js"`)).toBe(
+      '\u6d4b\u8bd5/\u00fcn\u00ef".js',
+    );
+  });
+
+  it("does not decode literal octal-looking text", () => {
+    expect(toUnescapedFilename(String.raw`"\\303\\274.js"`)).toBe(String.raw`\303\274.js`);
+    expect(toUnescapedFilename(String.raw`\303\274.js`)).toBe(String.raw`\303\274.js`);
   });
 });

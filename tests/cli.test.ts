@@ -47,6 +47,24 @@ function makeFixture() {
   return { dir, sourceRelPath, diffPath, coveragePath, qualityPath };
 }
 
+function makeQuotedPathFixture() {
+  const dir = mkdtempSync(path.join(repoRoot, ".tmp-cli-"));
+  tempDirs.push(dir);
+  const prefix = toUnixPath(path.relative(repoRoot, dir));
+  const ascii = `${prefix}/ascii.js`;
+  const unicode = `${prefix}/\u00fcn\u00ef.js`;
+  const quoted = String.raw`${prefix}/\303\274n\303\257.js`;
+  const diffPath = path.join(dir, "change.diff");
+  const hunk = "@@ -2 +2 @@\n-b\n+changed\n";
+  writeFileSync(ascii, "a\nchanged\n");
+  writeFileSync(unicode, "a\nchanged\n");
+  writeFileSync(
+    diffPath,
+    `diff --git a/${ascii} b/${ascii}\n${hunk}` + `diff --git "a/${quoted}" "b/${quoted}"\n${hunk}`,
+  );
+  return { dir, ascii, unicode, diffPath };
+}
+
 function runCli(script: string, args: string[]) {
   return spawnSync(bun, [path.join(repoRoot, script), ...args], {
     cwd: repoRoot,
@@ -61,6 +79,44 @@ afterEach(() => {
 });
 
 describe("CLI release contracts", () => {
+  test("diff-cover counts Git-quoted UTF-8 paths toward --fail-under (#11)", () => {
+    const { dir, ascii, unicode, diffPath } = makeQuotedPathFixture();
+    const coveragePath = path.join(dir, "lcov.info");
+    writeFileSync(
+      coveragePath,
+      `SF:${ascii}\nDA:2,1\nend_of_record\nSF:${unicode}\nDA:2,0\nend_of_record\n`,
+    );
+    const result = runCli("src/diff_cover_tool.ts", [
+      coveragePath,
+      "--diff-file",
+      diffPath,
+      "--fail-under",
+      "100",
+    ]);
+
+    expect(result.stdout).toContain(`${unicode} (0%): Missing lines 2`);
+    expect(result.stdout).toContain("Total:   2 lines");
+    expect(result.stdout).toContain("Missing: 1 line");
+    expect(result.stdout).toContain("Coverage: 50%");
+    expect(result.status).toBe(1);
+  });
+
+  test("diff-quality matches ESLint violations to Git-quoted UTF-8 paths", () => {
+    const { dir, unicode, diffPath } = makeQuotedPathFixture();
+    const report = path.join(dir, "eslint.txt");
+    writeFileSync(report, `${unicode}: line 2, col 1, Unexpected change\n`);
+    const result = runCli("src/diff_quality_tool.ts", [
+      report,
+      "--diff-file",
+      diffPath,
+      "--fail-under",
+      "100",
+    ]);
+
+    expect(result.stdout).toContain(`${unicode}:2: Unexpected change`);
+    expect(result.status).toBe(1);
+  });
+
   test.each([
     ["src/diff_cover_tool.ts", "diff-cover"],
     ["src/diff_quality_tool.ts", "diff-quality"],
