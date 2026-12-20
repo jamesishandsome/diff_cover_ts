@@ -298,6 +298,12 @@ BINARY_TARGETS=bun-windows-x64 bun run build:binary
 $env:BINARY_TARGETS = "bun-windows-x64"; bun run build:binary
 ```
 
+### Documentation and Publishing
+
+Run `bun run docs:dev` for local preview and `bun run docs:build` for validation. Deploy Docs publishes the VitePress site to the `docs` branch on pushes to `main` or `master`.
+
+Before tagging, run CI manually on `main` to check npm authentication. Tag builds verify the version and all binaries before publishing the packaged tarball. Local `npm publish` runs `bun run build` via `prepublishOnly`.
+
 ## License
 
 This project is licensed under the MIT License.

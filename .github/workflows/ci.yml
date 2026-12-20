@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, master]
     tags:
@@ -9,11 +10,27 @@ on:
     branches: [main, master]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  npm-preflight:
+    name: Verify npm identity
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm whoami > /dev/null
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
   check:
     name: Check & Build
+    if: github.event_name != 'workflow_dispatch'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
 
     steps:
@@ -23,10 +40,10 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v1
         with:
-          bun-version: latest
+          bun-version: 1.3.5
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Lint
         run: bun run lint
@@ -40,14 +57,35 @@ jobs:
       - name: Build JS Package
         run: bun run build
 
+      - name: Build Documentation
+        run: bun run docs:build
+
       - name: Build Binary
         run: bun run build:binary
 
+      - name: Check release artifacts
+        run: |
+          git diff --exit-code -- src/generated_templates.ts src/generated_version.ts
+          version=$(node -p 'require("./package.json").version')
+          test "$(node dist/diff-cover.js --version)" = "$version"
+          test "$(node dist/diff-quality.js --version)" = "$version"
+          test "$(find release -type f -size +0c | wc -l)" -eq 10
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          npm pack --ignore-scripts
+
+      - uses: actions/setup-node@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
       - name: Publish to NPM
         if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          npm config set //registry.npmjs.org/:_authToken ${{ secrets.NPM_TOKEN }}
-          npm publish
+        run: npm publish ./diff-cover-*.tgz --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Select Release Notes
         id: notes

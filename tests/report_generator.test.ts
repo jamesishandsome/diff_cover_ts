@@ -1,5 +1,9 @@
 import { expect, test, describe } from "bun:test";
-import { GitHubAnnotationReportGenerator, StringReportGenerator } from "../src/report_generator";
+import {
+  GitHubAnnotationReportGenerator,
+  HtmlQualityReportGenerator,
+  StringReportGenerator,
+} from "../src/report_generator";
 import { BaseViolationReporter, Violation } from "../src/violations_reporter";
 import { BaseDiffReporter } from "../src/diff_reporter";
 
@@ -89,6 +93,15 @@ describe("ReportGenerator", () => {
     // Coverage: 0%
     expect(output).toContain("0%");
     expect(output).toContain("Missing lines 10,20");
+  });
+
+  test("HtmlQualityReportGenerator links external CSS", () => {
+    const generator = new HtmlQualityReportGenerator(
+      new MockViolationReporter(),
+      new MockDiffReporter(),
+      "diff-cover.css",
+    );
+    expect(generator.render()).toContain('<link rel="stylesheet" href="diff-cover.css" />');
   });
 
   test("GitHubAnnotationReportGenerator combines adjacent lines", () => {

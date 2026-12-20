@@ -6,10 +6,14 @@ out
 dist
 /release/
 *.tgz
+docs/.vitepress/cache
+docs/.vitepress/dist
 
 # code coverage
 coverage
 *.lcov
+lcov.info
+coverage-final.json
 
 # logs
 logs

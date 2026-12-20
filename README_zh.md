@@ -297,6 +297,12 @@ BINARY_TARGETS=bun-windows-x64 bun run build:binary
 $env:BINARY_TARGETS = "bun-windows-x64"; bun run build:binary
 ```
 
+### 文档与发布
+
+用 `bun run docs:dev` 本地预览，`bun run docs:build` 验证构建。推送到 `main` 或 `master` 后，Deploy Docs 会把 VitePress 站点发布到 `docs` 分支。
+
+打标签前，在 `main` 上手动运行 CI 检查 npm 身份。标签构建会核对版本和全部二进制文件，再发布打包好的 npm 压缩包。本地 `npm publish` 会通过 `prepublishOnly` 执行 `bun run build`。
+
 ## 许可证
 
 本项目基于 MIT 许可证开源。

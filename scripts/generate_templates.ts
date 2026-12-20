@@ -26,7 +26,7 @@ async function generateTemplates() {
   for (const file of files) {
     const filePath = path.join(TEMPLATES_DIR, file);
     if (fs.statSync(filePath).isFile()) {
-      const content = fs.readFileSync(filePath, "utf-8");
+      const content = fs.readFileSync(filePath, "utf-8").replace(/\r\n/g, "\n");
       templates[file] = content;
     }
   }
